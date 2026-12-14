@@ -7,7 +7,7 @@ import json
 import tempfile
 from uuid import uuid4
 
-from PyQt6.QtCore import QObject, QSettings, QTemporaryDir, QThread, Qt, pyqtSignal, pyqtSlot
+from PyQt6.QtCore import QObject, QSettings, QSignalBlocker, QTemporaryDir, QThread, Qt, pyqtSignal, pyqtSlot
 from PyQt6.QtGui import QColor, QIcon
 from PyQt6.QtWidgets import (
     QAbstractItemView,
@@ -473,10 +473,9 @@ class MainWindow(QMainWindow):
         self.selection_count.setObjectName("SelectionCount")
         self.selection_count.setAccessibleName("Selected analysis candidates")
         self.selection_count.setToolTip("The selection includes candidates hidden by the current filters.")
-        self.select_candidates_button = QPushButton("Select reads ≥2.5 %")
+        self.select_candidates_button = QPushButton("Select all ≥2.5 %")
         self.select_candidates_button.setEnabled(False)
-        self.select_candidates_button.setToolTip("Select all rows meeting the analysis threshold, including rows hidden by filters.")
-        self.select_candidates_button.clicked.connect(self._select_candidates)
+        self.select_candidates_button.clicked.connect(self._toggle_candidates)
         filter_bar.addWidget(self.candidate_search, 1)
         filter_bar.addWidget(self.target_filter)
         filter_bar.addWidget(self.selection_count)
@@ -1008,16 +1007,24 @@ class MainWindow(QMainWindow):
                     for row in range(self.candidate_table.rowCount()))
         self.selection_count.setText(f'{count} selected / {self.candidate_table.rowCount()}')
 
-    def _select_candidates(self) -> None:
-        for row in range(self.candidate_table.rowCount()):
-            result_index = int(
-                self.candidate_table.item(row, 0).data(Qt.ItemDataRole.UserRole)
-            )
-            self.candidate_table.item(row, 0).setCheckState(
-                Qt.CheckState.Checked
-                if self.result and result_index in analysis_candidate_indices(self.result.rows)
-                else Qt.CheckState.Unchecked
-            )
+        self.select_candidates_button.setText("Deselect all" if count else "Select all ≥2.5 %")
+        self.select_candidates_button.setToolTip(
+            "Deselect all rows, including rows hidden by filters." if count else
+            "Select all Leader and FR1 rows with ≥2.5 % reads, including rows hidden by filters."
+        )
+
+    def _toggle_candidates(self) -> None:
+        if not self.result:
+            return
+        selected = set() if self._selected_result_indices() else analysis_candidate_indices(self.result.rows)
+        with QSignalBlocker(self.candidate_table):
+            for row in range(self.candidate_table.rowCount()):
+                check = self.candidate_table.item(row, 0)
+                index = int(check.data(Qt.ItemDataRole.UserRole))
+                check.setCheckState(
+                    Qt.CheckState.Checked if index in selected else Qt.CheckState.Unchecked
+                )
+        self._update_selection_count()
 
     def _is_functional_group_candidate(self, result_index: int) -> bool:
         """Mirror the yellow-row convention without making a clinical decision."""

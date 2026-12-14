@@ -281,3 +281,36 @@ def test_gui_yellow_support_does_not_override_analysis_threshold(
     )
     window.close()
     assert app is not None
+
+
+def test_candidate_toggle_includes_hidden_rows_and_allows_manual_subset(run_factory, make_row):
+    app = QApplication.instance() or QApplication([])
+    root, leader, fr1 = run_factory()
+    write_summary(leader, "SYN_TOGGLE", 1, [
+        make_row(1, "ACGT" * 40, percent=2.5),
+        make_row(2, "TGCA" * 40, percent=2.4),
+    ])
+    write_summary(fr1, "SYN_TOGGLE", 1, [make_row(1, "ACGT" * 30, percent=4.0)])
+    window = MainWindow()
+    window.result = MergeService().process(root, expected_samples=1)
+    window._populate_result()
+    button = window.select_candidates_button
+    window.target_filter.setCurrentText("Leader")
+    assert window.candidate_table.isRowHidden(2)
+    assert button.text() == "Deselect all"
+    button.click()
+    assert window._selected_result_indices() == ()
+    assert window.selection_count.text() == "0 selected / 3"
+    assert button.text() == "Select all ≥2.5 %"
+
+    for row in (0, 1):
+        window.candidate_table.item(row, 0).setCheckState(Qt.CheckState.Checked)
+    assert window._selected_result_indices() == (0, 1)
+    assert button.text() == "Deselect all"
+    button.click()
+    assert window._selected_result_indices() == ()
+    button.click()
+    assert window._selected_result_indices() == (0, 2)
+    assert window.selection_count.text() == "2 selected / 3"
+    window.close()
+    assert app is not None
